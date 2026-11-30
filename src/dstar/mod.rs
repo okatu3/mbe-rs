@@ -12,6 +12,8 @@
 //! 層: `fec`（72 → 48 ビット）→ `frame`（欄・種類）→ `params`（MBE パラメータ）→ `decoder`（通し）。
 
 pub mod decoder;
+pub mod encoder;
 pub mod fec;
 pub mod frame;
 pub mod params;
+pub mod quantize;

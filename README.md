@@ -23,7 +23,7 @@ C 実装（ambe2-c の decoder/ を包んだ ambe-plus）と blip25-vocoder を�
 | AMBE 3600x2400（D-Star） | 実チップの測定値 + mbelib の事実 + ambe2-c の AMBE+ の層（72 ビットの並びは実チップの出力から導出） | 第2期 D: 誤り訂正（ĉ0・ĉ1 とも拡張 Golay(24,12)）・欄・パラメータ・通しの復号器、RATET 0・31（2000 bps）の入口。実チップの音量と差 +0.55 ± 1.58dB・L は 120/120 一致 |
 | AMBE+ 4000（RATET 26、T79） | 公開規格なし（ambe2-c の AMBE+ の層 + BABA-1 §4.4・BABA §8・§11） | 第2期 A1・A2: 誤り訂正・欄・パラメータ・前半・後半の合成・通しの復号器（既定の利得の読みは聞き比べで決める） |
 
-第1期の範囲は共通の層（`fec`・`enhance`・`synth`）と半速度の `halfrate::params`と AMBE+2。第2期で AMBE+ 4000・IMBE・D-STAR（AMBE 2400、AMBE+ 2000）を足した。符号器はまだ無い。
+第1期の範囲は共通の層（`fec`・`enhance`・`synth`）と半速度の `halfrate::params`と AMBE+2。第2期で AMBE+ 4000・IMBE・D-STAR（AMBE 2400、AMBE+ 2000）を足した。符号器は第 3 期 課題 E（AMBE+2・IMBE）と課題 S（D-STAR）。
 
 ## 情報源の決まり（設計書 §4 の要約）
 
@@ -196,3 +196,29 @@ let mut an = mbe::analysis::Analyzer::new();           // 分析だけ（ω̂0�
 `--example encoder_vs_blip25`（blip25 の符号器と欄を比べる）。T102 の通話を符号化して復号すると音量の相関 0.987〜0.994・平均の差 −0.8〜+0.1dB
 （`tests/encoder_speech.rs`）。TTS の書き起こしは原音と一致（半速度・全速度とも）。符号化は 1 フレーム約 120µs。
 出自・誤植・自由度の選択は `PROVENANCE.md` の第 3 期 課題 E。
+
+### D-STAR（AMBE 3600x2400、第 3 期 課題 S）
+
+```rust
+let mut enc = mbe::dstar::encoder::Encoder::new();     // 2400 bps、実チップのピッチ・L の則、絶対値の利得
+let frame9 = enc.encode_bytes(&pcm160);                 // [i16; 160] → 9 バイト（空中の順。Decoder::decode_bytes の入力と同じ）
+let (e, analysis) = enc.encode(&pcm160);                // e.fields（b0..b8）・e.speech（48 ビット）・e.frame・e.params
+enc.reset();                                            // 送信の始め
+mbe::dstar::encoder::Encoder::LATENCY_FRAMES;           // 3（分析の先読み）
+```
+
+分析は上の符号器と共有し、量子化（`dstar::quantize`）は D-STAR の復号器（`dstar::params`）の逆。誤り訂正・白色化・インタリーブは
+既存の `dstar::fec::encode_bytes`。背景雑音・トーンのフレームは出さない。2400 bps だけ（RATET 31 の量子化は無い）。
+
+測定（2026-11-30、`cargo run --release --example dstar_encoder_wav -- enc in.wav out`、espeak-ng の日本語・英語の TTS を 8kHz に、
+mbelib-neo 2.6.8 の符号器・復号器をヘッダの宣言だけ見てブラックボックスとして呼んだものと比べた。原音との音量の相関・平均の差・LSD の中央値）:
+
+| 符号器 → 復号器 | 日本語 | 英語 |
+|---|---|---|
+| mbelib-neo → mbelib-neo | 0.944・−1.67dB・8.87dB | 0.960・−1.91dB・9.01dB |
+| mbelib-neo → mbe | 0.932・−1.45dB・9.04dB | 0.954・−1.63dB・9.21dB |
+| **mbe → mbe** | 0.924・−1.58dB・9.02dB | 0.947・−1.60dB・9.17dB |
+| **mbe → mbelib-neo** | 0.939・−1.79dB・8.83dB | 0.957・−1.81dB・8.95dB |
+
+実チップのフレームとの欄の比較（`dstar_encoder_wav tandem <x.ambe>`: 実チップが符号化した `.ambe` を mbe で復号し、本符号器で符号化し直す。
+greyfoxsolid/vocoder の `test/refframes` のデータ、コミットしない）は PROVENANCE の課題 S。
